@@ -1,0 +1,8 @@
+
+---
+- name: Configure Kubernetes EC2 Server
+  hosts: kubernetes
+  become: true
+
+  roles:
+    - kubernetes
