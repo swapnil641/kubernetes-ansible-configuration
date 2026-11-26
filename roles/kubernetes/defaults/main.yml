@@ -1,0 +1,4 @@
+---
+kubernetes_version: "1.37.2"
+kubernetes_repo_version: "1.37"
+kubernetes_package_version: "1.37.2-1.1"
