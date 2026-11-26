@@ -165,3 +165,71 @@
   failed_when: >
     'overlay' not in loaded_modules.stdout or
     'br_netfilter' not in loaded_modules.stdout
+# 9. Verify Kubernetes versions
+- name: Verify kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: kubeadm_version_output
+  changed_when: false
+  failed_when: kubeadm_version_output.stdout != "v{{ kubernetes_version }}"
+
+- name: Verify kubelet version
+  ansible.builtin.command: kubelet --version
+  register: kubelet_version_output
+  changed_when: false
+  failed_when: "'v' ~ kubernetes_version not in kubelet_version_output.stdout"
+
+# 10. Initialize Kubernetes control plane
+- name: Initialize Kubernetes control plane
+  ansible.builtin.command: >
+    kubeadm init
+    --apiserver-advertise-address={{ ansible_default_ipv4.address }}
+    --pod-network-cidr=192.168.0.0/16
+    --cri-socket=unix:///run/containerd/containerd.sock
+    --kubernetes-version=v{{ kubernetes_version }}
+  args:
+    creates: /etc/kubernetes/admin.conf
+
+# 11. Configure kubectl
+- name: Create kubeconfig directory
+  ansible.builtin.file:
+    path: /home/ubuntu/.kube
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"
+
+- name: Copy Kubernetes admin configuration
+  ansible.builtin.copy:
+    src: /etc/kubernetes/admin.conf
+    dest: /home/ubuntu/.kube/config
+    remote_src: true
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+
+# 12. Install Calico networking
+- name: Download Calico manifest
+  ansible.builtin.get_url:
+    url: https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml
+    dest: /opt/calico.yaml
+    mode: "0644"
+
+- name: Apply Calico networking
+  ansible.builtin.command: kubectl apply -f /opt/calico.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: calico_apply
+  changed_when: "'created' in calico_apply.stdout or 'configured' in calico_apply.stdout"
+
+# 13. Allow workloads on the control-plane node
+- name: Remove control-plane scheduling taint
+  ansible.builtin.command: >
+    kubectl taint nodes --all node-role.kubernetes.io/control-plane-
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: control_plane_taint
+  changed_when: "'untainted' in control_plane_taint.stdout"
+  failed_when: >
+    control_plane_taint.rc != 0 and
+    'not found' not in control_plane_taint.stderr
+    
