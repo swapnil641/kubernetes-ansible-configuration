@@ -206,10 +206,16 @@
         - name: Display deployment diagnostics
           ansible.builtin.debug:
             msg:
-              - "{{ deployment_status.stdout | default('No deployment status available') }}"
-              - "{{ pod_descriptions.stdout | default('No pod descriptions available') }}"
-              - "{{ deployment_events.stdout | default('No events available') }}"
-              - "{{ hello_logs.stdout | default('No Hello Service logs available') }}"
+              - "=== DEPLOYMENT STATUS ==="
+              - "{{ deployment_status.stdout | default('Unavailable') }}"
+              - "=== EXACT IMAGE PULL ERRORS ==="
+              - "{{ image_pull_errors.stdout | default('Unavailable') }}"
+              - "=== ECR SECRET CHECK ==="
+              - "{{ ecr_secret_check.stdout | default('Unavailable') }}"
+              - "=== KUBERNETES EVENTS ==="
+              - "{{ deployment_events.stdout | default('Unavailable') }}"
+              - "=== POD DESCRIPTIONS ==="
+              - "{{ pod_descriptions.stdout | default('Unavailable') }}"
 
         - name: Fail deployment
           ansible.builtin.fail:
