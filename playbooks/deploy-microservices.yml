@@ -1,0 +1,185 @@
+
+---
+- name: Deploy Java Microservices to Kubernetes
+  hosts: kubernetes
+  become: true
+  gather_facts: false
+
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+  vars:
+    namespace: java-microservices
+    remote_deploy_dir: "/tmp/java-microservices-ansible-{{ lookup('env', 'BUILD_NUMBER') | default('manual', true) }}"
+    manifest_src: "{{ lookup('env', 'K8S_MANIFEST_SRC') }}"
+    ecr_config_src: "{{ lookup('env', 'ECR_DOCKER_CONFIG_SRC') }}"
+
+  tasks:
+    - name: Validate deployment files
+      ansible.builtin.assert:
+        that:
+          - manifest_src | length > 0
+          - ecr_config_src | length > 0
+        fail_msg: "Jenkins must provide K8S_MANIFEST_SRC and ECR_DOCKER_CONFIG_SRC."
+
+    - name: Create remote deployment directory
+      ansible.builtin.file:
+        path: "{{ remote_deploy_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy Kubernetes manifest
+      ansible.builtin.copy:
+        src: "{{ manifest_src }}"
+        dest: "{{ remote_deploy_dir }}/microservices.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Copy ECR Docker configuration
+      ansible.builtin.copy:
+        src: "{{ ecr_config_src }}"
+        dest: "{{ remote_deploy_dir }}/config.json"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Deploy Java microservices
+      block:
+        - name: Create Kubernetes namespace manifest
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - create
+              - namespace
+              - "{{ namespace }}"
+              - --dry-run=client
+              - -o
+              - yaml
+          register: namespace_manifest
+          changed_when: false
+
+        - name: Apply Kubernetes namespace
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - apply
+              - -f
+              - "-"
+            stdin: "{{ namespace_manifest.stdout }}"
+
+        - name: Refresh ECR image pull secret
+          ansible.builtin.shell: |
+            set -o pipefail
+            kubectl create secret generic ecr-registry-secret \
+              --namespace "{{ namespace }}" \
+              --from-file=.dockerconfigjson="{{ remote_deploy_dir }}/config.json" \
+              --type=kubernetes.io/dockerconfigjson \
+              --dry-run=client -o yaml |
+            kubectl apply -f -
+          args:
+            executable: /bin/bash
+
+        - name: Apply Kubernetes manifests
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - apply
+              - -f
+              - "{{ remote_deploy_dir }}/microservices.yaml"
+
+        - name: Wait for Hello Service rollout
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - rollout
+              - status
+              - deployment/hello-service
+              - -n
+              - "{{ namespace }}"
+              - --timeout=240s
+
+        - name: Wait for User Service rollout
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - rollout
+              - status
+              - deployment/user-service
+              - -n
+              - "{{ namespace }}"
+              - --timeout=240s
+
+      rescue:
+        - name: Collect deployment and pod status
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - get
+              - deployments,pods,services
+              - -n
+              - "{{ namespace }}"
+              - -o
+              - wide
+          register: deployment_status
+          changed_when: false
+          failed_when: false
+
+        - name: Collect pod descriptions
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - describe
+              - pods
+              - -n
+              - "{{ namespace }}"
+          register: pod_descriptions
+          changed_when: false
+          failed_when: false
+
+        - name: Collect Kubernetes events
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - get
+              - events
+              - -n
+              - "{{ namespace }}"
+              - --sort-by=.metadata.creationTimestamp
+          register: deployment_events
+          changed_when: false
+          failed_when: false
+
+        - name: Collect Hello Service logs
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - logs
+              - deployment/hello-service
+              - -n
+              - "{{ namespace }}"
+              - --all-containers=true
+              - --tail=100
+          register: hello_logs
+          changed_when: false
+          failed_when: false
+
+        - name: Display deployment diagnostics
+          ansible.builtin.debug:
+            msg:
+              - "{{ deployment_status.stdout | default('No deployment status available') }}"
+              - "{{ pod_descriptions.stdout | default('No pod descriptions available') }}"
+              - "{{ deployment_events.stdout | default('No events available') }}"
+              - "{{ hello_logs.stdout | default('No Hello Service logs available') }}"
+
+        - name: Fail deployment
+          ansible.builtin.fail:
+            msg: "Kubernetes deployment failed. Review the diagnostics above."
+
+      always:
+        - name: Remove temporary deployment files
+          ansible.builtin.file:
+            path: "{{ remote_deploy_dir }}"
+            state: absent
