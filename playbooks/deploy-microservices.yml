@@ -152,6 +152,43 @@
           changed_when: false
           failed_when: false
 
+        
+        - name: Collect exact image pull errors
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - get
+              - pods
+              - -n
+              - "{{ namespace }}"
+              - -o
+              - 'jsonpath={range .items[*]}{.metadata.name}{"\n"}{range .status.containerStatuses[*]}{.name}{" reason="}{.state.waiting.reason}{" message="}{.state.waiting.message}{"\n"}{end}{end}'
+          register: image_pull_errors
+          changed_when: false
+          failed_when: false
+
+        - name: Verify ECR secret without exposing credentials
+          ansible.builtin.shell: |
+            set -o pipefail
+            kubectl get secret ecr-registry-secret \
+              -n "{{ namespace }}" \
+              -o jsonpath='{.data.\.dockerconfigjson}' |
+            base64 -d |
+            python3 -c '
+            import json, sys
+            data = json.load(sys.stdin)
+            for registry, credentials in data.get("auths", {}).items():
+                print("Registry:", registry)
+                print("Username:", credentials.get("username", "MISSING"))
+                print("Auth field present:", bool(credentials.get("auth")))
+            '
+          args:
+            executable: /bin/bash
+          register: ecr_secret_check
+          changed_when: false
+          failed_when: false
+
+
         - name: Collect Hello Service logs
           ansible.builtin.command:
             argv:
