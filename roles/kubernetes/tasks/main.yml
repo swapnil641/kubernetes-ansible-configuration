@@ -100,8 +100,14 @@
     state: present
     filename: kubernetes
 
+
 # 7. Install Kubernetes packages
-- name: Release existing Kubernetes package holds
+
+- name: Gather installed package information
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Release holds on already installed Kubernetes packages
   ansible.builtin.dpkg_selections:
     name: "{{ item }}"
     selection: install
@@ -109,6 +115,7 @@
     - kubelet
     - kubeadm
     - kubectl
+  when: item in ansible_facts.packages
 
 - name: Install pinned Kubernetes packages
   ansible.builtin.apt:
@@ -132,6 +139,7 @@
   ansible.builtin.service:
     name: kubelet
     enabled: true
+
 
 # 8. Validate Kubernetes node prerequisites
 - name: Verify swap is disabled
