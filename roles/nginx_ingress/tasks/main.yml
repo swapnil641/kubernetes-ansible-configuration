@@ -99,3 +99,22 @@
 - name: Display NGINX Ingress installation result
   ansible.builtin.debug:
     var: nginx_ingress_install.stdout
+
+- name: Verify NGINX Ingress Kubernetes resources
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - services,pods,endpoints
+      - -n
+      - "{{ nginx_ingress_namespace }}"
+      - -o
+      - wide
+  register: nginx_ingress_resources
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: Display NGINX Ingress runtime status
+  ansible.builtin.debug:
+    var: nginx_ingress_resources.stdout
