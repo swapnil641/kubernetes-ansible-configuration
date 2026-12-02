@@ -155,3 +155,24 @@
 - name: Display NGINX Ingress ConfigMaps
   ansible.builtin.debug:
     var: nginx_ingress_configmaps.stdout
+
+- name: Inspect generated NGINX redirect rules
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - exec
+      - -n
+      - "{{ nginx_ingress_namespace }}"
+      - deployment/nginx-ingress-controller
+      - --
+      - sh
+      - -c
+      - "grep -R -n -E 'return 301|return 302|return 307|return 308|https://' /etc/nginx 2>/dev/null || true"
+  register: nginx_redirect_rules
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: Display generated NGINX redirect rules
+  ansible.builtin.debug:
+    var: nginx_redirect_rules.stdout
