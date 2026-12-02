@@ -1,0 +1,9 @@
+---
+nginx_ingress_version: "5.8.1"
+nginx_ingress_helm_chart_version: "2.9.1"
+
+nginx_ingress_namespace: "nginx-ingress"
+nginx_ingress_class_name: "nginx"
+
+nginx_ingress_http_nodeport: 30080
+nginx_ingress_https_nodeport: 30443

@@ -1,0 +1,99 @@
+---
+- name: Install Helm prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gpg
+    state: present
+    update_cache: true
+
+- name: Create Helm keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Download Helm repository signing key
+  ansible.builtin.get_url:
+    url: https://packages.buildkite.com/helm-linux/helm-debian/gpgkey
+    dest: /etc/apt/keyrings/helm.asc
+    mode: "0644"
+
+- name: Read Helm signing key
+  ansible.builtin.command:
+    argv:
+      - gpg
+      - --show-keys
+      - --with-colons
+      - /etc/apt/keyrings/helm.asc
+  register: helm_signing_key
+  changed_when: false
+
+- name: Verify Helm signing key fingerprint
+  ansible.builtin.assert:
+    that:
+      - "'DDF78C3E6EBB2D2CC223C95C62BA89D07698DBC6' in helm_signing_key.stdout"
+    fail_msg: "Helm repository signing key fingerprint is unexpected."
+
+- name: Add Helm APT repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/helm.asc] https://packages.buildkite.com/helm-linux/helm-debian/any/ any main"
+    state: present
+    filename: helm
+
+- name: Install Helm
+  ansible.builtin.apt:
+    name: helm
+    state: present
+    update_cache: true
+
+- name: Verify Helm installation
+  ansible.builtin.command:
+    argv:
+      - helm
+      - version
+      - --short
+  register: helm_version_output
+  changed_when: false
+
+- name: Display Helm version
+  ansible.builtin.debug:
+    var: helm_version_output.stdout
+
+- name: Install NGINX Ingress Controller
+  ansible.builtin.command:
+    argv:
+      - helm
+      - upgrade
+      - --install
+      - nginx-ingress
+      - oci://ghcr.io/nginx/charts/nginx-ingress
+      - --version
+      - "{{ nginx_ingress_helm_chart_version }}"
+      - --namespace
+      - "{{ nginx_ingress_namespace }}"
+      - --create-namespace
+      - --set
+      - controller.service.type=NodePort
+      - --set
+      - "controller.service.httpPort.nodePort={{ nginx_ingress_http_nodeport }}"
+      - --set
+      - "controller.service.httpsPort.nodePort={{ nginx_ingress_https_nodeport }}"
+      - --set
+      - "controller.image.tag={{ nginx_ingress_version }}"
+      - --set
+      - "controller.ingressClass.name={{ nginx_ingress_class_name }}"
+      - --set
+      - controller.allowEmptyIngressHost=true
+      - --wait
+      - --timeout
+      - 5m
+  register: nginx_ingress_install
+  changed_when: >
+    'has been upgraded' in nginx_ingress_install.stdout or
+    'has been installed' in nginx_ingress_install.stdout
+
+- name: Display NGINX Ingress installation result
+  ansible.builtin.debug:
+    var: nginx_ingress_install.stdout
