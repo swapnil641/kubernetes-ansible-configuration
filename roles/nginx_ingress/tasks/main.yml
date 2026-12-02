@@ -118,3 +118,40 @@
 - name: Display NGINX Ingress runtime status
   ansible.builtin.debug:
     var: nginx_ingress_resources.stdout
+
+- name: Inspect live Kubernetes Ingress resources
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - ingress
+      - --all-namespaces
+      - -o
+      - yaml
+  register: live_ingress_resources
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: Display live Ingress configuration
+  ansible.builtin.debug:
+    var: live_ingress_resources.stdout
+
+- name: Inspect NGINX Ingress ConfigMaps
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - get
+      - configmaps
+      - -n
+      - "{{ nginx_ingress_namespace }}"
+      - -o
+      - yaml
+  register: nginx_ingress_configmaps
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+- name: Display NGINX Ingress ConfigMaps
+  ansible.builtin.debug:
+    var: nginx_ingress_configmaps.stdout
