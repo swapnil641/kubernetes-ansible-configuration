@@ -93,6 +93,8 @@
   changed_when: >
     'has been upgraded' in nginx_ingress_install.stdout or
     'has been installed' in nginx_ingress_install.stdout
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
 
 - name: Display NGINX Ingress installation result
   ansible.builtin.debug:
