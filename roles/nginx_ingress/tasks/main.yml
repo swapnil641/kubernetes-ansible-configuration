@@ -86,7 +86,7 @@
       - "controller.ingressClass.name={{ nginx_ingress_class_name }}"
       - --set
       - controller.allowEmptyIngressHost=true
-      - --set
+      - --set-string
       - controller.config.entries.ssl-redirect=false
       - --wait
       - --timeout
