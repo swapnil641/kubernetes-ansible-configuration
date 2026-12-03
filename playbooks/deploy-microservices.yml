@@ -1,5 +1,5 @@
 ---
-- name: Deploy Java Microservices to Kubernetes
+- name: Deploy Java Microservices and React Frontend to Kubernetes
   hosts: kubernetes
   become: true
   gather_facts: false
@@ -55,7 +55,7 @@
         group: root
         mode: "0600"
 
-    - name: Deploy Java microservices
+    - name: Deploy Java microservices and React frontend
       block:
         - name: Create Kubernetes namespace manifest
           ansible.builtin.command:
@@ -117,6 +117,17 @@
               - rollout
               - status
               - deployment/user-service
+              - -n
+              - "{{ namespace }}"
+              - --timeout=240s
+
+        - name: Wait for Frontend rollout
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - rollout
+              - status
+              - deployment/frontend
               - -n
               - "{{ namespace }}"
               - --timeout=240s
