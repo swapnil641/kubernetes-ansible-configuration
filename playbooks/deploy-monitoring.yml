@@ -1,0 +1,124 @@
+---
+- name: Deploy Prometheus and Grafana Monitoring
+  hosts: kubernetes
+  become: true
+  gather_facts: false
+
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+  vars:
+    monitoring_namespace: monitoring
+    monitoring_release: monitoring
+    monitoring_chart_version: "81.5.0"
+
+  tasks:
+    - name: Verify Helm installation
+      ansible.builtin.command: helm version --short
+      changed_when: false
+
+    - name: Add Prometheus Community Helm repository
+      ansible.builtin.command:
+        argv:
+          - helm
+          - repo
+          - add
+          - prometheus-community
+          - https://prometheus-community.github.io/helm-charts
+      register: helm_repo
+      changed_when: "'has been added' in helm_repo.stdout or 'has been added' in helm_repo.stderr"
+      failed_when: helm_repo.rc != 0 and 'already exists' not in helm_repo.stderr
+
+    - name: Update Helm repositories
+      ansible.builtin.command: helm repo update
+      changed_when: false
+
+    - name: Create monitoring namespace
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - create
+          - namespace
+          - "{{ monitoring_namespace }}"
+          - --dry-run=client
+          - -o
+          - yaml
+      register: namespace_manifest
+      changed_when: false
+
+    - name: Apply monitoring namespace
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - apply
+          - -f
+          - "-"
+        stdin: "{{ namespace_manifest.stdout }}"
+      register: namespace_apply
+      changed_when: "'created' in namespace_apply.stdout"
+
+    - name: Install Prometheus and Grafana
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - "{{ monitoring_release }}"
+          - prometheus-community/kube-prometheus-stack
+          - --version
+          - "{{ monitoring_chart_version }}"
+          - --namespace
+          - "{{ monitoring_namespace }}"
+          - --set
+          - grafana.service.type=NodePort
+          - --set
+          - grafana.service.nodePort=30300
+          - --set
+          - grafana.adminPassword=ChangeMe-Immediately-123!
+          - --set
+          - grafana.resources.requests.cpu=50m
+          - --set
+          - grafana.resources.requests.memory=128Mi
+          - --set
+          - grafana.resources.limits.memory=256Mi
+          - --set
+          - prometheus.prometheusSpec.retention=3d
+          - --set
+          - prometheus.prometheusSpec.resources.requests.memory=256Mi
+          - --set
+          - prometheus.prometheusSpec.resources.limits.memory=768Mi
+          - --set
+          - alertmanager.enabled=false
+          - --wait
+          - --timeout
+          - 10m
+      no_log: true
+      register: helm_install
+      changed_when: true
+
+    - name: Wait for Grafana deployment
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - rollout
+          - status
+          - deployment/monitoring-grafana
+          - -n
+          - "{{ monitoring_namespace }}"
+          - --timeout=300s
+      changed_when: false
+
+    - name: Display monitoring pods
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - get
+          - pods
+          - -n
+          - "{{ monitoring_namespace }}"
+      register: monitoring_pods
+      changed_when: false
+
+    - name: Show monitoring pods
+      ansible.builtin.debug:
+        var: monitoring_pods.stdout
