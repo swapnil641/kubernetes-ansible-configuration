@@ -74,7 +74,11 @@
           - --set
           - grafana.service.nodePort=30300
           - --set
-          - grafana.adminPassword=ChangeMe-Immediately-123!
+          - prometheus.service.type=NodePort
+          - --set
+          - prometheus.service.nodePort=30090
+          - --set
+          - "grafana.adminPassword={{ grafana_admin_password }}"
           - --set
           - grafana.resources.requests.cpu=50m
           - --set
